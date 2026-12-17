@@ -59,7 +59,8 @@ cp "$jar" "$stage/svn-javahl.jar"
 ext=so; [[ $os == Darwin ]] && ext=dylib
 jni=$(find "$prefix/lib" -maxdepth 1 \( -name "libsvnjavahl-1.$ext" -o -name 'libsvnjavahl-1.jnilib' \) -print -quit)
 [[ -n "$jni" ]] || { echo "JNI library not found" >&2; exit 1; }
-cp -L "$jni" "$stage/native/$(basename "$jni")"
+# Use the name expected by the Subclipse fragment, including when the build emits .jnilib.
+cp -L "$jni" "$stage/native/libsvnjavahl-1.$ext"
 # Dereference the version symlinks so each ZIP entry is a regular file.
 for l in "$prefix"/lib/libsvn_*-1.*; do
     case "$os:$l" in
