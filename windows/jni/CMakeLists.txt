@@ -10,7 +10,7 @@ find_package(JNI REQUIRED)
 # vcpkg's toolchain puts its installed tree on the search path.
 find_path(APR_INCLUDE_DIR apr.h REQUIRED)
 find_library(APR_LIBRARY NAMES libapr-1 apr-1 REQUIRED)
-file(GLOB JAVAHL_SRC "${SVN_SRC}/subversion/bindings/javahl/native/*.cpp")
+file(GLOB_RECURSE JAVAHL_SRC "${SVN_SRC}/subversion/bindings/javahl/native/*.cpp")
 add_library(svnjavahl SHARED ${JAVAHL_SRC})
 set_target_properties(svnjavahl PROPERTIES OUTPUT_NAME libsvnjavahl-1 PREFIX "")
 target_include_directories(svnjavahl PRIVATE
