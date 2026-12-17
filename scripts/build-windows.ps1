@@ -47,7 +47,8 @@ if ($LASTEXITCODE) { throw 'jni build failed' }
 Get-ChildItem -Recurse $out, $jni -Filter *.dll | Where-Object { $_.Name -match '^(libsvn|svn)' } |
     ForEach-Object { Copy-Item $_.FullName $native -Force }
 $vbin = "$vcpkg\installed\$triplet\bin"
-Get-ChildItem $vbin -Filter *.dll | Where-Object { $_.Name -match '^(libapr|apr|expat|libexpat|zlib|sqlite3|libssl|libcrypto|serf)' } |
-    ForEach-Object { Copy-Item $_.FullName $native -Force }
+# Everything vcpkg put in bin\ is a dependency of the packages requested above (apr, apr-util, expat,
+# zlib, sqlite3, openssl, serf and their transitive deps), so bundle all of it.
+Get-ChildItem $vbin -Filter *.dll | ForEach-Object { Copy-Item $_.FullName $native -Force }
 if (-not (Test-Path (Join-Path $native 'libsvnjavahl-1.dll'))) { throw 'libsvnjavahl-1.dll missing' }
 Get-ChildItem $native | Format-Table Name, Length
