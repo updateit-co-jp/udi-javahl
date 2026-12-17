@@ -13,10 +13,13 @@ $triplet = 'x64-windows'
 & "$vcpkg\vcpkg.exe" install --triplet $triplet apr apr-util expat zlib sqlite3 openssl serf
 if ($LASTEXITCODE) { throw 'vcpkg install failed' }
 $tool = "$vcpkg\scripts\buildsystems\vcpkg.cmake"
+$prefix = "$vcpkg\installed\$triplet"
+Write-Host "vcpkg prefix: $prefix"
+Get-ChildItem -Recurse $prefix -Include apr.h, *apr-1*.lib, *apr-1*.dll | ForEach-Object { Write-Host $_.FullName }
 
 # 1. libsvn_* via Subversion's own CMake build.
 $out = Join-Path $Stage 'svn-out'
-cmake -S $Src -B $out -A x64 "-DCMAKE_TOOLCHAIN_FILE=$tool" -DVCPKG_TARGET_TRIPLET=$triplet `
+cmake -S $Src -B $out -A x64 "-DCMAKE_TOOLCHAIN_FILE=$tool" -DVCPKG_TARGET_TRIPLET=$triplet "-DCMAKE_PREFIX_PATH=$prefix" `
     -DBUILD_SHARED_LIBS=ON -DSVN_ENABLE_TESTS=OFF -DSVN_ENABLE_SVNXX=OFF -DSVN_ENABLE_AUTH_KWALLET=OFF
 if ($LASTEXITCODE) { throw 'svn cmake configure failed' }
 cmake --build $out --config Release --parallel

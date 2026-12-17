@@ -53,7 +53,7 @@ jobs:
         all='[
           {"platform":"linux-x86_64","runner":"ubuntu-22.04"},
           {"platform":"linux-aarch64","runner":"ubuntu-22.04-arm"},
-          {"platform":"macos-aarch64","runner":"macos-14"},
+          {"platform":"macos-aarch64","runner":"macos-15"},
           {"platform":"macos-x86_64","runner":"macos-15-intel"},
           {"platform":"windows-x86_64","runner":"windows-2022"}]'
         matrix=$(jq -c --arg p "$REQ_PLATFORMS" '{include: [.[] | select(.platform as $x | ($p | split(",") | map(gsub(" ";"")) | index($x)))]}' <<< "$all")

@@ -45,7 +45,7 @@ cp -L "$jni" "$stage/native/$(basename "$jni")"
 # Dereference the version symlinks so each ZIP entry is a regular file.
 for l in "$prefix"/lib/libsvn_*-1.*; do
     case "$os:$l" in
-        Linux:*.so.1) cp -L "$l" "$stage/native/$(basename "$l")" ;;
+        Linux:*.so.0) cp -L "$l" "$stage/native/$(basename "$l")" ;;
         Darwin:*-1.0.dylib) cp -L "$l" "$stage/native/$(basename "$l")" ;;
     esac
 done
