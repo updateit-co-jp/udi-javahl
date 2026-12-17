@@ -86,6 +86,8 @@ jobs:
     - name: Fetch and verify Subversion source (SHA-512)
       run: |
         src=$(bash scripts/fetch-source.sh "$SVN_VERSION" "$RUNNER_TEMP/src")
+        # Git-Bash paths (/d/a/...) are not understood by PowerShell/CMake; use D:/a/... there.
+        if [[ $RUNNER_OS == Windows ]]; then src=$(cygpath -m "$src"); fi
         echo "SRC=$src" >> "$GITHUB_ENV"
         echo "SRC_SHA512=$(cat "$RUNNER_TEMP/src/subversion-$SVN_VERSION.tar.gz.sha512.verified")" >> "$GITHUB_ENV"
 

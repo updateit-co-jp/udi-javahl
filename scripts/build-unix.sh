@@ -7,7 +7,13 @@ src=$(cd "${1:?src}" && pwd); stage=${2:?stage}; mkdir -p "$stage"; stage=$(cd "
 : "${JAVA_HOME:?JAVA_HOME must point to a JDK 21}"
 os=$(uname -s)
 prefix=$stage/_install
-args=(--prefix="$prefix" --enable-javahl --with-jdk="$JAVA_HOME"
+# Subversion >= 1.15 refuses to configure JavaHL without a JUnit jar (only used for its tests,
+# never shipped). Fetch it from Maven Central and pin its SHA-1.
+junit=$stage/junit-4.13.2.jar
+curl -fsSL -o "$junit" https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar
+echo "8ac9e16d933b6fb43bc7f576336b8f4d7eb5ba12  $junit" > "$stage/junit.sha1"
+if command -v sha1sum >/dev/null; then sha1sum -c "$stage/junit.sha1"; else shasum -a 1 -c "$stage/junit.sha1"; fi
+args=(--prefix="$prefix" --enable-javahl --with-jdk="$JAVA_HOME" --with-junit="$junit"
       --disable-nls --disable-mod-activation --without-apxs
       # Drop features at configure time instead of deleting libraries afterwards.
       --without-berkeley-db --without-gnome-keyring --without-kwallet --without-swig --without-ctypesgen)
