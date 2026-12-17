@@ -104,7 +104,12 @@ jobs:
         HOMEBREW_NO_AUTO_UPDATE: '1'
         HOMEBREW_NO_INSTALL_CLEANUP: '1'
         HOMEBREW_NO_INSTALL_UPGRADE: '1'
-      run: brew install --force-bottle apr apr-util openssl@3 sqlite pkg-config scons
+      run: |
+        # Use what the runner image ships; only install what is missing (brew hangs on Intel runners).
+        for f in apr apr-util openssl@3 sqlite pkgconf; do
+          brew list --formula "$f" >/dev/null 2>&1 || brew install --force-bottle "$f"
+        done
+        python3 -m pip install --break-system-packages scons
 
     - name: Build (Linux/macOS)
       if: runner.os != 'Windows'
