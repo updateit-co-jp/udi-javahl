@@ -1,7 +1,11 @@
 # Build JavaHL on a windows-2022 runner (Visual Studio 2022, vcpkg preinstalled).
-# Usage: build-windows.ps1 -Src <dir> -Stage <dir>
+# Usage: build-windows.ps1 -Src <dir> -Stage <dir> -Version <x.y.z>
 # Result: <Stage>\svn-javahl.jar, <Stage>\native\{libsvnjavahl-1.dll, libsvn_*-1.dll, dependency DLLs}
-param([Parameter(Mandatory)][string]$Src, [Parameter(Mandatory)][string]$Stage)
+param(
+    [Parameter(Mandatory)][string]$Src,
+    [Parameter(Mandatory)][string]$Stage,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version
+)
 $ErrorActionPreference = 'Stop'
 $Src = (Resolve-Path $Src).Path
 New-Item -ItemType Directory -Force $Stage | Out-Null
@@ -32,7 +36,15 @@ New-Item -ItemType Directory -Force $classes, $hdr | Out-Null
 $files = Get-ChildItem -Recurse -Filter *.java $jsrc | ForEach-Object FullName
 javac --release 21 -encoding UTF-8 -h $hdr -d $classes $files
 if ($LASTEXITCODE) { throw 'javac failed' }
-jar --create --file (Join-Path $Stage 'svn-javahl.jar') -C $classes .
+$manifest = Join-Path $Stage 'javahl-manifest.mf'
+@"
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-SymbolicName: org.apache.subversion.javahl
+Bundle-Version: $Version
+
+"@ | Set-Content -Path $manifest -Encoding ascii
+jar --create --file (Join-Path $Stage 'svn-javahl.jar') --manifest $manifest -C $classes .
 if ($LASTEXITCODE) { throw 'jar failed' }
 
 # 3. JNI DLL.

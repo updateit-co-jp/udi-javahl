@@ -118,7 +118,7 @@ jobs:
     - name: Build (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
-      run: scripts/build-windows.ps1 -Src $env:SRC -Stage "$env:RUNNER_TEMP\stage"
+      run: scripts/build-windows.ps1 -Src $env:SRC -Stage "$env:RUNNER_TEMP\stage" -Version $env:SVN_VERSION
 
     - name: Relocate native libraries and record dependencies
       run: |
