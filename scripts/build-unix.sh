@@ -47,7 +47,8 @@ cd "$src"
 ./configure "${args[@]}"
 jobs=$(getconf _NPROCESSORS_ONLN)
 make -j"$jobs"
-make -j"$jobs" javahl
+# The JavaHL Java rules race under -j (flaky "cannot access NodeKind"); build them serially.
+make javahl
 make install
 make install-javahl
 
