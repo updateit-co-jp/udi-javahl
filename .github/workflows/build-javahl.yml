@@ -76,9 +76,13 @@ jobs:
       SVN_VERSION: ${{ needs.resolve.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
     steps:
-    - uses: actions/checkout@v5
-      with:
-        persist-credentials: false
+    # actions/checkout cannot fetch this repository: it uses the SHA-256 git object format.
+    - name: Checkout (SHA-256 repository)
+      run: |
+        git init -q --object-format=sha256 .
+        git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+        git fetch -q --depth=1 origin "$GITHUB_SHA"
+        git checkout -q FETCH_HEAD
 
     - uses: actions/setup-java@v5
       with:
@@ -192,4 +196,4 @@ jobs:
         cat SHA256SUMS
         notes="JavaHL $SVN_VERSION built from the signed Apache Subversion $SVN_VERSION source (Apache License 2.0). One ZIP per OS/CPU; SHA256SUMS lists the archives."
         gh release create "$TAG" javahl-*.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" \
-          --target "$GITHUB_SHA" --title "JavaHL $SVN_VERSION" --notes "$notes" --latest
+          --target "$GITHUB_REF_NAME" --title "JavaHL $SVN_VERSION" --notes "$notes" --latest
