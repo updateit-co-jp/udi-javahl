@@ -38,7 +38,7 @@ if ($LASTEXITCODE) { throw 'jar failed' }
 # 3. JNI DLL.
 $jni = Join-Path $Stage 'jni-out'
 cmake -S (Join-Path $PSScriptRoot '..\windows\jni') -B $jni -A x64 "-DCMAKE_TOOLCHAIN_FILE=$tool" `
-    -DVCPKG_TARGET_TRIPLET=$triplet "-DSVN_SRC=$Src" "-DSVN_OUT=$out" "-DJNI_HEADERS_DIR=$hdr"
+    -DVCPKG_TARGET_TRIPLET=$triplet "-DCMAKE_PREFIX_PATH=$prefix" "-DSVN_SRC=$Src" "-DSVN_OUT=$out" "-DJNI_HEADERS_DIR=$hdr"
 if ($LASTEXITCODE) { throw 'jni cmake configure failed' }
 cmake --build $jni --config Release
 if ($LASTEXITCODE) { throw 'jni build failed' }

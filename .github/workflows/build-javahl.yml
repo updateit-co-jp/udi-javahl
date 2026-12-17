@@ -100,7 +100,7 @@ jobs:
 
     - name: Install dependencies (macOS)
       if: runner.os == 'macOS'
-      run: brew install apr apr-util serf sqlite pkg-config
+      run: brew install apr apr-util openssl@3 sqlite pkg-config scons
 
     - name: Build (Linux/macOS)
       if: runner.os != 'Windows'

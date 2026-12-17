@@ -19,10 +19,24 @@ args=(--prefix="$prefix" --enable-javahl --with-jdk="$JAVA_HOME" --with-junit="$
       --without-berkeley-db --without-gnome-keyring --without-kwallet --without-swig --without-ctypesgen)
 if [[ $os == Darwin ]]; then
     b=$(brew --prefix)
+    # Homebrew's "serf" is HashiCorp Serf, not the Apache HTTP library; build Apache serf from source.
+    serf_ver=1.3.10
+    serf_prefix=$stage/_serf
+    serf_base=https://dist.apache.org/repos/dist/release/serf
+    mkdir -p "$stage/serf-src"; (
+        cd "$stage/serf-src"
+        curl -fsSLO "$serf_base/serf-$serf_ver.tar.bz2"; curl -fsSLO "$serf_base/serf-$serf_ver.tar.bz2.sha512"
+        [[ $(awk '{print $1; exit}' "serf-$serf_ver.tar.bz2.sha512") == $(shasum -a 512 "serf-$serf_ver.tar.bz2" | awk '{print $1}') ]] \
+            || { echo "SHA-512 mismatch for serf" >&2; exit 1; }
+        tar xjf "serf-$serf_ver.tar.bz2"; cd "serf-$serf_ver"
+        scons -j"$(getconf _NPROCESSORS_ONLN)" PREFIX="$serf_prefix" APR="$(brew --prefix apr)" \
+              APU="$(brew --prefix apr-util)" OPENSSL="$(brew --prefix openssl@3)" ZLIB="$(xcrun --show-sdk-path)/usr"
+        scons install
+    )
     args+=(--with-apr="$(brew --prefix apr)" --with-apr-util="$(brew --prefix apr-util)"
-           --with-serf="$(brew --prefix serf)" --with-sqlite="$(brew --prefix sqlite)"
+           --with-serf="$serf_prefix" --with-sqlite="$(brew --prefix sqlite)"
            --with-lz4=internal --with-utf8proc=internal)
-    export PKG_CONFIG_PATH="$b/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+    export PKG_CONFIG_PATH="$serf_prefix/lib/pkgconfig:$b/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
 else
     args+=(--with-serf=/usr --with-lz4=internal --with-utf8proc=internal)
 fi
