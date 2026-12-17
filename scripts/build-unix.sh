@@ -29,6 +29,9 @@ if [[ $os == Darwin ]]; then
         [[ $(awk '{print $1; exit}' "serf-$serf_ver.tar.bz2.sha512") == $(shasum -a 512 "serf-$serf_ver.tar.bz2" | awk '{print $1}') ]] \
             || { echo "SHA-512 mismatch for serf" >&2; exit 1; }
         tar xjf "serf-$serf_ver.tar.bz2"; cd "serf-$serf_ver"
+        # serf 1.3.10 pokes into ASN1_STRING, which is opaque since OpenSSL 1.1/3: use the accessors.
+        sed -i '' -e 's/nm->d\.ia5->data/((const char *)ASN1_STRING_get0_data(nm->d.ia5))/g' \
+                  -e 's/nm->d\.ia5->length/ASN1_STRING_length(nm->d.ia5)/g' buckets/ssl_buckets.c
         scons -j"$(getconf _NPROCESSORS_ONLN)" PREFIX="$serf_prefix" APR="$(brew --prefix apr)" \
               APU="$(brew --prefix apr-util)" OPENSSL="$(brew --prefix openssl@3)" ZLIB="$(xcrun --show-sdk-path)/usr"
         scons install

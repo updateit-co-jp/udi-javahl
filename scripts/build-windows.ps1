@@ -27,7 +27,7 @@ if ($LASTEXITCODE) { throw 'svn cmake build failed' }
 
 # 2. Java API classes, JNI headers, jar.
 $jsrc = Join-Path $Src 'subversion\bindings\javahl\src'
-$classes = Join-Path $Stage 'classes'; $hdr = Join-Path $Stage 'jni-headers'
+$classes = Join-Path $Stage 'classes'; $hdr = Join-Path $Src 'subversion\bindings\javahl\include'  # native/*.cpp include ../include/*.h
 New-Item -ItemType Directory -Force $classes, $hdr | Out-Null
 $files = Get-ChildItem -Recurse -Filter *.java $jsrc | ForEach-Object FullName
 javac --release 21 -encoding UTF-8 -h $hdr -d $classes $files
