@@ -100,7 +100,10 @@ jobs:
 
     - name: Install dependencies (macOS)
       if: runner.os == 'macOS'
-      run: brew install apr apr-util openssl@3 sqlite pkg-config scons
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: '1'
+        HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      run: brew install --force-bottle apr apr-util openssl@3 sqlite pkg-config scons
 
     - name: Build (Linux/macOS)
       if: runner.os != 'Windows'
