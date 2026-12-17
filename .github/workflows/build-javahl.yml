@@ -1,0 +1,194 @@
+name: Build JavaHL
+
+# Builds Apache Subversion's JavaHL (API jar + JNI + libsvn) per OS from the signed source
+# tarball and publishes one GitHub Release per Subversion version, tagged vX.Y.Z (the same
+# as the Subversion version). udi-subclipse pins that tag and consumes the assets.
+on:
+  workflow_dispatch:
+    inputs:
+      svn_version:
+        description: Subversion version to build, e.g. 1.15.0 (empty = latest on dist.apache.org)
+        required: false
+        type: string
+      platforms:
+        description: Comma-separated subset of platforms (a release needs all that are listed)
+        required: false
+        default: linux-x86_64,macos-aarch64,macos-x86_64,windows-x86_64
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: javahl-${{ inputs.svn_version || 'latest' }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.r.outputs.version }}
+      tag: ${{ steps.r.outputs.tag }}
+      matrix: ${{ steps.r.outputs.matrix }}
+    steps:
+    - id: r
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REQ_VERSION: ${{ inputs.svn_version }}
+        REQ_PLATFORMS: ${{ inputs.platforms }}
+      run: |
+        set -euo pipefail
+        ver=$REQ_VERSION
+        if [[ -z "$ver" ]]; then
+          ver=$(curl -fsSL https://dist.apache.org/repos/dist/release/subversion/ \
+                | grep -o 'subversion-[0-9]*\.[0-9]*\.[0-9]*\.tar\.gz"' | sed 's/subversion-//; s/\.tar\.gz"//' \
+                | sort -V | tail -1)
+        fi
+        [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version '$ver'"; exit 1; }
+        tag="v$ver"
+        if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "::error::Release $tag already exists. Releases are immutable; delete it deliberately to rebuild."
+          exit 1
+        fi
+        all='[
+          {"platform":"linux-x86_64","runner":"ubuntu-22.04"},
+          {"platform":"macos-aarch64","runner":"macos-14"},
+          {"platform":"macos-x86_64","runner":"macos-15-intel"},
+          {"platform":"windows-x86_64","runner":"windows-2022"}]'
+        matrix=$(jq -c --arg p "$REQ_PLATFORMS" '{include: [.[] | select(.platform as $x | ($p | split(",") | map(gsub(" ";"")) | index($x)))]}' <<< "$all")
+        [[ $(jq '.include | length' <<< "$matrix") -gt 0 ]] || { echo "::error::no platform selected"; exit 1; }
+        echo "version=$ver" >> "$GITHUB_OUTPUT"
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    name: build (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      SVN_VERSION: ${{ needs.resolve.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        persist-credentials: false
+
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: Fetch and verify Subversion source (SHA-512)
+      run: |
+        src=$(bash scripts/fetch-source.sh "$SVN_VERSION" "$RUNNER_TEMP/src")
+        echo "SRC=$src" >> "$GITHUB_ENV"
+        echo "SRC_SHA512=$(cat "$RUNNER_TEMP/src/subversion-$SVN_VERSION.tar.gz.sha512.verified")" >> "$GITHUB_ENV"
+
+    - name: Install dependencies (Linux)
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential patchelf libapr1-dev libaprutil1-dev libserf-dev \
+          libsqlite3-dev zlib1g-dev libexpat1-dev libssl-dev
+
+    - name: Install dependencies (macOS)
+      if: runner.os == 'macOS'
+      run: brew install apr apr-util serf sqlite pkg-config
+
+    - name: Build (Linux/macOS)
+      if: runner.os != 'Windows'
+      run: bash scripts/build-unix.sh "$SRC" "$RUNNER_TEMP/stage"
+
+    - name: Build (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: scripts/build-windows.ps1 -Src $env:SRC -Stage "$env:RUNNER_TEMP\stage"
+
+    - name: Relocate native libraries and record dependencies
+      run: |
+        stage=$RUNNER_TEMP/stage
+        case "$RUNNER_OS" in
+          Linux) bash scripts/relocate-linux.sh "$stage/native" > "$stage/deps.md" ;;
+          macOS) python3 scripts/bundle_macos.py "$stage/native" > "$stage/deps.md" ;;
+          Windows) { echo "### Bundled DLLs"; ls "$stage/native"; echo; echo "The Microsoft Visual C++ runtime is NOT bundled; the 'Microsoft Visual C++ 2015-2022 Redistributable (x64)' must be installed."; } > "$stage/deps.md" ;;
+        esac
+        cat "$stage/deps.md"
+
+    - name: Smoke test (version, load source, local checkout/commit/update)
+      run: |
+        stage=$RUNNER_TEMP/stage
+        jni=$(ls "$stage"/native/libsvnjavahl-1.* | head -1)
+        sandbox=$(mktemp -d)
+        if [[ $RUNNER_OS == Windows ]]; then
+          jni_n=$(cygpath -w "$jni"); jar_n=$(cygpath -w "$stage/svn-javahl.jar"); sb_n=$(cygpath -w "$sandbox")
+          export PATH="$(cygpath -u "$stage/native"):$PATH"
+        else
+          jni_n=$jni; jar_n=$stage/svn-javahl.jar; sb_n=$sandbox
+        fi
+        # Run without any system JavaHL on the library path; the JNI is given explicitly.
+        java "-Dsubversion.native.library=$jni_n" "-Djava.library.path=" -cp "$jar_n" \
+          smoke/JavaHLSmoke.java "$SVN_VERSION" "$jni_n" "$sb_n"
+
+    - name: Write PROVENANCE.md
+      run: |
+        stage=$RUNNER_TEMP/stage
+        {
+          echo "# JavaHL $SVN_VERSION ($PLATFORM)"
+          echo
+          echo "- Source: subversion-$SVN_VERSION.tar.gz, SHA-512 \`$SRC_SHA512\` (verified against dist.apache.org)"
+          echo "- Built by: $GITHUB_REPOSITORY @ $GITHUB_SHA, workflow run $GITHUB_RUN_ID"
+          echo "- Runner: $ImageOS $ImageVersion ($RUNNER_OS/$RUNNER_ARCH), JDK: $(java -version 2>&1 | head -1)"
+          echo "- Disabled at build time: Berkeley DB, GNOME Keyring, KWallet, SWIG/ctypes bindings, NLS"
+          echo "- Modifications to upstream sources: none. Packaging only: relocatable library search paths."
+          echo "- Licence: Apache License 2.0 (LICENSE, NOTICE from the source tarball)."
+          echo
+          cat "$stage/deps.md"
+        } > "$stage/PROVENANCE.md"
+
+    - name: Package
+      run: |
+        mkdir -p dist
+        python3 scripts/package.py --version "$SVN_VERSION" --platform "$PLATFORM" --src "$SRC" \
+          --jar "$RUNNER_TEMP/stage/svn-javahl.jar" --native "$RUNNER_TEMP/stage/native" \
+          --provenance "$RUNNER_TEMP/stage/PROVENANCE.md" --out dist
+        rm -rf "dist/javahl-$SVN_VERSION-$PLATFORM"
+
+    - uses: actions/upload-artifact@v5
+      with:
+        name: javahl-${{ matrix.platform }}
+        path: dist/*.zip
+        if-no-files-found: error
+
+  release:
+    needs: [resolve, build]
+    # Only runs when every selected platform built and passed its smoke test.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+      SVN_VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+    - uses: actions/download-artifact@v5
+      with:
+        pattern: javahl-*
+        merge-multiple: true
+        path: dist
+
+    - name: Publish release (tag = Subversion version)
+      run: |
+        set -euo pipefail
+        cd dist
+        ls -l
+        sha256sum javahl-*.zip > SHA256SUMS
+        cat SHA256SUMS
+        notes="JavaHL $SVN_VERSION built from the signed Apache Subversion $SVN_VERSION source (Apache License 2.0). One ZIP per OS/CPU; SHA256SUMS lists the archives."
+        gh release create "$TAG" javahl-*.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+          --target "$GITHUB_SHA" --title "JavaHL $SVN_VERSION" --notes "$notes" --latest

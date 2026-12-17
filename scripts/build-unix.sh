@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Build JavaHL (API jar + JNI + libsvn) from a verified Subversion source tree on Linux or macOS.
+# Usage: build-unix.sh SRC_DIR STAGE_DIR      (needs JAVA_HOME; dependencies installed by the workflow)
+# Result: STAGE_DIR/svn-javahl.jar and STAGE_DIR/native/{libsvnjavahl-1.*,libsvn_*-1.*}
+set -euo pipefail
+src=$(cd "${1:?src}" && pwd); stage=${2:?stage}; mkdir -p "$stage"; stage=$(cd "$stage" && pwd)
+: "${JAVA_HOME:?JAVA_HOME must point to a JDK 21}"
+os=$(uname -s)
+prefix=$stage/_install
+args=(--prefix="$prefix" --enable-javahl --with-jdk="$JAVA_HOME"
+      --disable-nls --disable-mod-activation --without-apxs
+      # Drop features at configure time instead of deleting libraries afterwards.
+      --without-berkeley-db --without-gnome-keyring --without-kwallet --without-swig --without-ctypesgen)
+if [[ $os == Darwin ]]; then
+    b=$(brew --prefix)
+    args+=(--with-apr="$(brew --prefix apr)" --with-apr-util="$(brew --prefix apr-util)"
+           --with-serf="$(brew --prefix serf)" --with-sqlite="$(brew --prefix sqlite)"
+           --with-lz4=internal --with-utf8proc=internal)
+    export PKG_CONFIG_PATH="$b/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+else
+    args+=(--with-serf=/usr --with-lz4=internal --with-utf8proc=internal)
+fi
+cd "$src"
+./configure "${args[@]}"
+jobs=$(getconf _NPROCESSORS_ONLN)
+make -j"$jobs"
+make -j"$jobs" javahl
+make install
+make install-javahl
+
+mkdir -p "$stage/native"
+jar=$(find "$prefix" "$src/subversion/bindings/javahl" -name 'svn-javahl.jar' -print -quit)
+[[ -n "$jar" ]] || { echo "svn-javahl.jar not found" >&2; exit 1; }
+cp "$jar" "$stage/svn-javahl.jar"
+ext=so; [[ $os == Darwin ]] && ext=dylib
+jni=$(find "$prefix/lib" -maxdepth 1 \( -name "libsvnjavahl-1.$ext" -o -name 'libsvnjavahl-1.jnilib' \) -print -quit)
+[[ -n "$jni" ]] || { echo "JNI library not found" >&2; exit 1; }
+cp -L "$jni" "$stage/native/$(basename "$jni")"
+# Dereference the version symlinks so each ZIP entry is a regular file.
+for l in "$prefix"/lib/libsvn_*-1.*; do
+    case "$os:$l" in
+        Linux:*.so.1) cp -L "$l" "$stage/native/$(basename "$l")" ;;
+        Darwin:*-1.0.dylib) cp -L "$l" "$stage/native/$(basename "$l")" ;;
+    esac
+done
+ls -l "$stage/native"
