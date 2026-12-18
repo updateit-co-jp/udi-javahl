@@ -72,6 +72,17 @@ class MacLicenseTest(unittest.TestCase):
         self.assertIn("OpenSSL accessors", provenance)
         self.assertIn("Homebrew openssl@4 4.2.3: libssl.4.dylib", provenance)
 
+    def test_sqlite_canonical_source_header_without_license_file(self):
+        sqlite = self.onekeg("sqlite", "3.54.1", "libsqlite3.dylib")
+        (sqlite / "include").mkdir()
+        header = (b"/* The author disclaims copyright to this source code. In place of a legal notice, "
+                  b"here is a blessing: */")
+        (sqlite / "include/sqlite3.h").write_bytes(header + b"\nnot part of the notice")
+        self.write()
+        notice = (self.stage / "macos-dependency-licenses.txt").read_bytes()
+        self.assertIn(header, notice)
+        self.assertNotIn(b"not part of the notice", notice)
+
     def test_rejects_missing_keg_license(self):
         self.onekeg("openssl@3", "3.5.10", "libssl.3.dylib")
         with self.assertRaisesRegex(ValueError, "missing upstream license"):

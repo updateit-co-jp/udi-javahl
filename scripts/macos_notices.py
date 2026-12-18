@@ -24,7 +24,10 @@ def sqlite_notice(keg):
         if header.is_file() and header.resolve().is_relative_to(keg):
             data = header.read_bytes()
             declaration, end, _ = data.partition(b"*/")
-            if end and b"public domain" in declaration.lower():
+            lower = declaration.lower()
+            if end and (b"public domain" in lower
+                        or (b"the author disclaims copyright to this source code" in lower
+                            and b"here is a blessing:" in lower)):
                 return "include/sqlite3.h (initial notice)", declaration + end + b"\n"
     raise ValueError("SQLite package has no captured license record or header dedication")
 
