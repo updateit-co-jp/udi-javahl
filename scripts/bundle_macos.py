@@ -9,6 +9,8 @@ signatures (required on arm64). Build-time RPATHs are removed after rewriting de
 import os, re, shutil, subprocess, sys
 from pathlib import Path
 
+from macos_notices import write_inventory
+
 native = Path(sys.argv[1]).resolve()
 SYSTEM = ("/usr/lib/", "/System/")
 
@@ -35,6 +37,7 @@ def libraries():
     return [p for p in native.iterdir() if p.suffix in {".dylib", ".jnilib"}]
 
 queue = libraries()
+sources = {}
 while queue:
     f = queue.pop()
     install_id = subprocess.check_output(["otool", "-D", str(f)], text=True).splitlines()[1:]
@@ -45,7 +48,10 @@ while queue:
             continue
         dst = native / os.path.basename(ref)
         if not dst.exists():
-            shutil.copy2(find(ref, f), dst)
+            source = find(ref, f)
+            if not dst.name.startswith("libsvn"):
+                sources[dst.name] = source
+            shutil.copy2(source, dst)
             os.chmod(dst, 0o644)
             queue.append(dst)
         subprocess.check_call(["install_name_tool", "-change", ref, "@loader_path/" + dst.name, str(f)])
@@ -56,6 +62,7 @@ for f in libraries():
     for rpath in rpaths(f):
         subprocess.check_call(["install_name_tool", "-delete_rpath", rpath, str(f)])
     subprocess.check_call(["codesign", "--force", "--sign", "-", str(f)])
+    subprocess.check_call(["codesign", "--verify", "--strict", str(f)])
 
 print("### Bundled / referenced libraries")
 for f in sorted(libraries()):
@@ -65,3 +72,6 @@ for f in sorted(libraries()):
     if bad:
         sys.exit(f"{f.name} still has non-relocatable references: {bad}")
     print(f"- {f.name}: " + ", ".join(sorted({d for d in deps(f) if d.startswith(SYSTEM)})))
+
+cellar = Path(subprocess.check_output(["brew", "--cellar"], text=True).strip()).resolve(strict=True)
+write_inventory(native, sources, cellar)
