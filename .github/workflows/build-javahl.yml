@@ -15,12 +15,17 @@ on:
         required: false
         default: linux-x86_64,linux-aarch64,macos-aarch64,macos-x86_64,windows-x86_64
         type: string
+      publish:
+        description: Publish the release. Disable to build and test an already released version.
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: javahl-${{ inputs.svn_version || 'latest' }}
+  group: javahl-${{ inputs.svn_version || 'latest' }}-${{ inputs.publish && 'release' || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -36,6 +41,7 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         REQ_VERSION: ${{ inputs.svn_version }}
         REQ_PLATFORMS: ${{ inputs.platforms }}
+        PUBLISH_RELEASE: ${{ inputs.publish }}
       run: |
         set -euo pipefail
         ver=$REQ_VERSION
@@ -46,7 +52,7 @@ jobs:
         fi
         [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version '$ver'"; exit 1; }
         tag="v$ver"
-        if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+        if [[ "$PUBLISH_RELEASE" == true ]] && gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
           echo "::error::Release $tag already exists. Releases are immutable; delete it deliberately to rebuild."
           exit 1
         fi
@@ -118,7 +124,7 @@ jobs:
     - name: Build (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
-      run: scripts/build-windows.ps1 -Src $env:SRC -Stage "$env:RUNNER_TEMP\stage"
+      run: scripts/build-windows.ps1 -Src $env:SRC -Stage "$env:RUNNER_TEMP\stage" -Version $env:SVN_VERSION
 
     - name: Relocate native libraries and record dependencies
       run: |
@@ -176,6 +182,7 @@ jobs:
         if-no-files-found: error
 
   release:
+    if: inputs.publish
     needs: [resolve, build]
     # Only runs when every selected platform built and passed its smoke test.
     runs-on: ubuntu-latest
