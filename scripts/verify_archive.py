@@ -43,6 +43,26 @@ def verify(archive, version, platform, commit, run):
         require(all(hashlib.sha256(z.read(n)).hexdigest() == h for n, h in hashes.items()),
                 "payload SHA-256 mismatch")
 
+        if platform.startswith("macos-"):
+            require("native/libsvnjavahl-1.dylib" in native, "missing canonical macOS JavaHL JNI")
+            notice = z.read("LICENSE")
+            require(b"Bundled macOS dependencies" in notice
+                    and "### macOS dependency builds" in provenance, "missing macOS dependency records")
+            listed = set()
+            for line in provenance.splitlines():
+                if line.startswith(("- Homebrew ", "- Apache Serf ")):
+                    label, sep, item = line[2:].partition(": ")
+                    libs, origin_sep, _ = item.partition("; ")
+                    require(sep and origin_sep and f"--- {label} (".encode() in notice,
+                            f"missing upstream license for {label}")
+                    for library in libs.split(", "):
+                        require(re.fullmatch(r"[A-Za-z0-9_.+-]+\.dylib", library)
+                                and library not in listed, "invalid macOS dependency ownership")
+                        listed.add(library)
+            require(listed, "missing macOS dependency rows")
+            require(listed == {n.removeprefix("native/") for n in native if not n.startswith("native/libsvn")},
+                    "macOS dependency inventory does not match the ZIP")
+
         # Windows has a specific JAR manifest contract and packages only PE32+ DLLs.
         if platform == "windows-x86_64":
             require({"native/libsvnjavahl-1.dll", "native/libsvn_client-1.dll"} <= native,

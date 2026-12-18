@@ -29,12 +29,13 @@ def main() -> None:
     a.add_argument("--out", required=True, type=Path)
     o = a.parse_args()
 
-    windows = o.platform == "windows-x86_64"
-    licenses = o.jar.with_name("windows-dependency-licenses.txt")
-    dependencies = o.jar.with_name("windows-dependencies.md")
-    if windows and not all(p.is_file() and p.read_bytes().strip()
+    os_name = o.platform.partition("-")[0]
+    records = os_name in ("windows", "macos")
+    licenses = o.jar.with_name(f"{os_name}-dependency-licenses.txt")
+    dependencies = o.jar.with_name(f"{os_name}-dependencies.md")
+    if records and not all(p.is_file() and p.read_bytes().strip()
                            for p in (licenses, dependencies)):
-        a.error("Windows build is missing its vcpkg copyright records or inventory")
+        a.error(f"{os_name} build is missing its dependency copyright records or inventory")
 
     root = o.out / f"javahl-{o.version}-{o.platform}"
     shutil.rmtree(root, ignore_errors=True)
@@ -43,19 +44,23 @@ def main() -> None:
     shutil.copytree(o.native, root / "native", symlinks=False)
     shutil.copy2(o.src / "LICENSE", root / "LICENSE")
     shutil.copy2(o.src / "NOTICE", root / "NOTICE")
-    if windows:
+    if records:
         with (root / "LICENSE").open("ab") as dest:
-            dest.write(b"\n\nBundled Windows dependencies (upstream copyright and license records)\n")
+            title = "Windows" if os_name == "windows" else "macOS"
+            dest.write(f"\n\nBundled {title} dependencies (upstream copyright and license records)\n".encode())
             dest.write(licenses.read_bytes())
         with (root / "NOTICE").open("ab") as dest:
-            dest.write(b"\n\nThis Windows distribution includes separately licensed dependencies.\n"
-                       b"See their copyright and license records in LICENSE and versions in PROVENANCE.md.\n")
+            dest.write(f"\n\nThis {title} distribution includes separately licensed dependencies.\n".encode()
+                       + b"See their copyright and license records in LICENSE and versions in PROVENANCE.md.\n")
     shutil.copy2(o.provenance, root / "PROVENANCE.md")
-    if windows:
+    if records:
         with (root / "PROVENANCE.md").open("ab") as dest:
             dest.write(b"\n")
             dest.write(dependencies.read_bytes())
-            dest.write(b"\n- Windows operation: this build does not add Authenticode signatures.\n")
+            if os_name == "windows":
+                dest.write(b"\n- Windows operation: this build does not add Authenticode signatures.\n")
+            else:
+                dest.write(b"\n- macOS operation: ad-hoc signatures were verified; no notarization.\n")
     files = sorted(p for d in ("lib", "native") for p in (root / d).rglob("*") if p.is_file())
     if not files or not any(p.parent.name == "native" for p in files):
         sys.exit("no native files to package")
